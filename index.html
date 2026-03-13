@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz Quest: Canvas Edition</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background: #000;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            color: white;
+        }
+
+        #ui-layer {
+            position: absolute;
+            z-index: 10;
+            background: #000;
+            padding: 30px;
+            border-radius: 20px;
+            border: 2px solid #00f2ff;
+            text-align: center;
+            box-shadow: 0 0 20px rgba(0, 242, 255, 0.4), inset 0 0 10px rgba(0, 242, 255, 0.2);
+            width: 340px;
+        }
+
+        input, select, button {
+            display: block;
+            width: 100%;
+            margin: 10px 0;
+            padding: 12px;
+            border-radius: 10px;
+            border: none;
+            font-size: 15px;
+            box-sizing: border-box;
+        }
+
+        .select-group {
+            display: flex;
+            gap: 10px;
+        }
+
+        input, select {
+            background: #111;
+            color: #00f2ff;
+            border: 1px solid #00f2ff;
+            font-weight: 500;
+        }
+
+        input::placeholder {
+            color: rgba(0, 242, 255, 0.5);
+        }
+
+        button {
+            background: #00f2ff;
+            color: #000;
+            font-weight: 800;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            box-shadow: 0 0 15px rgba(0, 242, 255, 0.5);
+            margin-top: 15px;
+        }
+
+        button:hover {
+            background: #fff;
+            color: #000;
+            transform: translateY(-2px);
+            box-shadow: 0 0 25px rgba(0, 242, 255, 0.8);
+        }
+
+        #menu-title {
+            margin-top: 0;
+            font-size: 36px;
+            font-weight: 900;
+            color: #00f2ff;
+            text-shadow: 0 0 10px rgba(0, 242, 255, 0.8);
+            letter-spacing: 2px;
+        }
+
+        #high-score-banner {
+            font-size: 12px;
+            color: #00f2ff;
+            margin-bottom: 10px;
+            font-weight: bold;
+            text-transform: uppercase;
+            border-bottom: 1px solid rgba(0, 242, 255, 0.3);
+            padding-bottom: 5px;
+        }
+
+        #final-score-display {
+            color: #ffffff;
+            font-size: 20px;
+            margin: 20px 0;
+        }
+
+        #final-score-display span {
+            display: block;
+            color: #00f2ff;
+            font-size: 48px;
+            margin-top: 10px;
+        }
+
+        canvas {
+            background: #0a0a0a;
+            border-radius: 15px;
+            box-shadow: 0 25px 60px rgba(0,0,0,0.6);
+            max-width: 95vw;
+            max-height: 80vh;
+            border: 2px solid #333;
+        }
+
+        .hidden { display: none; }
+        label { font-size: 11px; color: #aaa; text-align: left; display: block; margin-top: 5px; margin-left: 2px; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <h1 id="menu-title">QUIZ QUEST</h1>
+        <div id="setup-controls">
+            <div id="high-score-banner">Top Player: ---</div>
+            
+            <label>PLAYER NAME</label>
+            <input type="text" id="playerName" placeholder="Enter Name" maxlength="15">
+            
+            <div class="select-group">
+                <div style="flex: 2">
+                    <label>SUBJECT</label>
+                    <select id="subjectSelect" onchange="updateTopPlayerDisplay()">
+                        <option value="Science">SCIENCE</option>
+                        <option value="Maths">MATHS</option>
+                        <option value="English">ENGLISH</option>
+                    </select>
+                </div>
+                <div style="flex: 1">
+                    <label>GRADE</label>
+                    <select id="gradeSelect">
+                        <option value="6">6</option>
+                        <option value="7">7</option>
+                        <option value="8">8</option>
+                        <option value="9">9</option>
+                        <option value="10">10</option>
+                        <option value="11">11</option>
+                    </select>
+                </div>
+            </div>
+            
+            <button onclick="startLevel()">START GAME</button>
+        </div>
+        <div id="gameover-controls" class="hidden">
+            <div id="final-score-display"></div>
+            <button onclick="resetToMenu()">PLAY AGAIN</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game Config
+        const QUESTIONS_PER_GAME = 20;
+        const MARKS_PER_QUESTION = 5;
+        const TIME_PER_QUESTION = 15;
+
+        // Game State
+        let state = 'MENU';
+        let player = { name: '', score: 0, level: 0, subject: '', grade: '' };
+        let activeQuestions = [];
+        let particles = [];
+        let floatText = [];
+        let currentQuestion = "";
+        let options = [];
+        let timeLeft = TIME_PER_QUESTION;
+        let timerInterval = null;
+
+        // Expanded Questions DB
+        const questionsDB = {
+            Science: {
+                "6": [
+                    { q: "What is the main source of light on Earth?", a: ["Moon", "Flashlight", "Sun"], c: 2 },
+                    { q: "Which part of a plant grows underground?", a: ["Leaf", "Root", "Stem"], c: 1 },
+                    { q: "What is the boiling point of pure water?", a: ["50°C", "100°C", "0°C"], c: 1 },
+                    { q: "An animal that eats only plants?", a: ["Herbivore", "Carnivore", "Omnivore"], c: 0 },
+                    { q: "How many planets are in our solar system?", a: ["7", "8", "9"], c: 1 },
+                    { q: "What state of matter is water ice?", a: ["Solid", "Liquid", "Gas"], c: 0 },
+                    { q: "Which force pulls objects to the Earth?", a: ["Magnetism", "Gravity", "Friction"], c: 1 },
+                    { q: "Plants make their own food using?", a: ["Digestion", "Photosynthesis", "Respiration"], c: 1 },
+                    { q: "Which organ pumps blood?", a: ["Lungs", "Brain", "Heart"], c: 2 },
+                    { q: "Water freezes at?", a: ["0°C", "32°C", "Both"], c: 2 },
+                    { q: "Which gas is needed for fire?", a: ["CO2", "Oxygen", "Helium"], c: 1 },
+                    { q: "A baby frog is called a?", a: ["Fry", "Tadpole", "Cub"], c: 1 },
+                    { q: "The moon orbits the?", a: ["Sun", "Earth", "Mars"], c: 1 },
+                    { q: "What do we call a scientist who studies stars?", a: ["Biologist", "Astronomer", "Chemist"], c: 1 },
+                    { q: "What is the largest mammal?", a: ["Elephant", "Blue Whale", "Giraffe"], c: 1 },
+                    { q: "Which sense uses the tongue?", a: ["Sight", "Smell", "Taste"], c: 2 },
+                    { q: "Hardest natural substance?", a: ["Gold", "Iron", "Diamond"], c: 2 },
+                    { q: "How many bones in an adult human?", a: ["106", "206", "306"], c: 1 },
+                    { q: "What protects the brain?", a: ["Ribs", "Skull", "Spine"], c: 1 },
+                    { q: "A magnet attracts...?", a: ["Plastic", "Wood", "Iron"], c: 2 }
+                ],
+                "11": [
+                    { q: "Mitochondria is the 'Powerhouse' of the?", a: ["Nucleus", "Cell", "Ribosome"], c: 1 },
+                    { q: "Unit of electric resistance?", a: ["Ampere", "Volt", "Ohm"], c: 2 },
+                    { q: "Chemical symbol for Gold?", a: ["Ag", "Fe", "Au"], c: 2 },
+                    { q: "Newton's 2nd Law relates Force to...?", a: ["Speed", "Mass & Acceleration", "Gravity"], c: 1 },
+                    { q: "Speed of light (approx)?", a: ["300,000 km/s", "30,000 km/s", "3,000 km/s"], c: 0 },
+                    { q: "Acid found in Lemons?", a: ["Acetic", "Citric", "Sulfuric"], c: 1 },
+                    { q: "pH of pure water?", a: ["5", "7", "9"], c: 1 },
+                    { q: "Gas found in the highest % in air?", a: ["Oxygen", "Nitrogen", "Argon"], c: 1 },
+                    { q: "Noble gas used in balloons?", a: ["Neon", "Hydrogen", "Helium"], c: 2 },
+                    { q: "DNA stands for...?", a: ["Deoxyribonucleic acid", "Diribonucleic acid", "Deoxynucleic"], c: 0 },
+                    { q: "Human blood type 'O' is?", a: ["Universal Donor", "Universal Recipient", "Rare"], c: 0 },
+                    { q: "Planet with the most visible rings?", a: ["Jupiter", "Saturn", "Uranus"], c: 1 },
+                    { q: "Study of fungi is called?", a: ["Mycology", "Biology", "Botany"], c: 0 },
+                    { q: "The 'Master Gland' is the?", a: ["Thyroid", "Pituitary", "Adrenal"], c: 1 },
+                    { q: "Weight of 1kg on Moon is ___ than Earth?", a: ["Same", "Less", "More"], c: 1 },
+                    { q: "Isotopes have the same number of?", a: ["Protons", "Neutrons", "Electrons"], c: 0 },
+                    { q: "Bronze is an alloy of Copper and?", a: ["Zinc", "Tin", "Nickel"], c: 1 },
+                    { q: "Most reactive metal?", a: ["Sodium", "Potassium", "Iron"], c: 1 },
+                    { q: "Frequency unit?", a: ["Watt", "Hertz", "Joule"], c: 1 },
+                    { q: "First element in Periodic Table?", a: ["Helium", "Lithium", "Hydrogen"], c: 2 }
+                ]
+            },
+            Maths: {
+                "6": [
+                    { q: "12 x 5 = ?", a: ["50", "60", "70"], c: 1 },
+                    { q: "1/2 of 100?", a: ["25", "50", "75"], c: 1 },
+                    { q: "Sides in a pentagon?", a: ["4", "5", "6"], c: 1 },
+                    { q: "100 - 37 = ?", a: ["63", "73", "53"], c: 0 },
+                    { q: "Which is a prime number?", a: ["4", "7", "9"], c: 1 },
+                    { q: "64 ÷ 8 = ?", a: ["7", "8", "9"], c: 1 },
+                    { q: "Next in 2, 4, 6, 8, ...?", a: ["9", "10", "12"], c: 1 },
+                    { q: "Minutes in 2 hours?", a: ["60", "120", "200"], c: 1 },
+                    { q: "3 squared is?", a: ["6", "9", "12"], c: 1 },
+                    { q: "Roman numeral 'X' is?", a: ["1", "5", "10"], c: 2 },
+                    { q: "A right angle is?", a: ["45°", "90°", "180°"], c: 1 },
+                    { q: "7 + 8 + 9 = ?", a: ["22", "24", "26"], c: 1 },
+                    { q: "Half of 15?", a: ["7.5", "8.5", "6.5"], c: 0 },
+                    { q: "Largest 2 digit number?", a: ["90", "99", "100"], c: 1 },
+                    { q: "How many zeros in a million?", a: ["5", "6", "7"], c: 1 },
+                    { q: "1/4 as a percentage?", a: ["25%", "40%", "50%"], c: 0 },
+                    { q: "Sides in an Octagon?", a: ["6", "8", "10"], c: 1 },
+                    { q: "25 + 25 + 25?", a: ["50", "75", "100"], c: 1 },
+                    { q: "What is 0 x 500?", a: ["0", "500", "50"], c: 0 },
+                    { q: "Value of 10³?", a: ["30", "100", "1000"], c: 2 }
+                ],
+                "11": [
+                    { q: "Value of Sin(30°)?", a: ["0.5", "1", "0.866"], c: 0 },
+                    { q: "Solve: x² = 49", a: ["x=7", "x=±7", "x=4.9"], c: 1 },
+                    { q: "Sum of angles in a triangle?", a: ["90°", "180°", "360°"], c: 1 },
+                    { q: "Derivative of x²?", a: ["2x", "x", "2"], c: 0 },
+                    { q: "π is approximately?", a: ["3.14", "2.14", "4.14"], c: 0 },
+                    { q: "Log₁₀(100) = ?", a: ["1", "2", "10"], c: 1 },
+                    { q: "Pythagoras: a² + b² = ?", a: ["c", "c²", "2c"], c: 1 },
+                    { q: "Factorial of 4 (4!)?", a: ["12", "16", "24"], c: 2 },
+                    { q: "What is Cos(0°)?", a: ["0", "1", "-1"], c: 1 },
+                    { q: "If 2x = 10, x = ?", a: ["2", "5", "20"], c: 1 },
+                    { q: "Area of circle?", a: ["2πr", "πr²", "πd"], c: 1 },
+                    { q: "Slope of y = 3x + 5?", a: ["5", "3", "0"], c: 1 },
+                    { q: "Median of 1, 3, 5?", a: ["1", "3", "5"], c: 1 },
+                    { q: "Prob. of a head on a coin flip?", a: ["1", "0.5", "0"], c: 1 },
+                    { q: "√144 = ?", a: ["11", "12", "13"], c: 1 },
+                    { q: "Sum of int. angles of a square?", a: ["180°", "270°", "360°"], c: 2 },
+                    { q: "10% of 500?", a: ["5", "50", "100"], c: 1 },
+                    { q: "Lowest common multiple of 4 and 6?", a: ["10", "12", "24"], c: 1 },
+                    { q: "What is i² in complex numbers?", a: ["1", "-1", "0"], c: 1 },
+                    { q: "Binary for 2?", a: ["01", "10", "11"], c: 1 }
+                ]
+            },
+            English: {
+                "6": [
+                    { q: "Opposite of 'Difficult'?", a: ["Hard", "Easy", "Fast"], c: 1 },
+                    { q: "Find the noun: 'The blue car stopped.'", a: ["Blue", "Car", "Stopped"], c: 1 },
+                    { q: "Past tense of 'Run'?", a: ["Runned", "Ran", "Running"], c: 1 },
+                    { q: "A person who writes books?", a: ["Painter", "Author", "Pilot"], c: 1 },
+                    { q: "Correct spelling?", a: ["Wendsday", "Wednesday", "Wendesday"], c: 1 },
+                    { q: "Antonym of 'Hot'?", a: ["Warm", "Cold", "Dry"], c: 1 },
+                    { q: "Which is a verb?", a: ["Apple", "Jump", "Happy"], c: 1 },
+                    { q: "A, E, I, O, U are...?", a: ["Vowels", "Consonants", "Verbs"], c: 0 },
+                    { q: "Plural of 'Box'?", a: ["Box", "Boxs", "Boxes"], c: 2 },
+                    { q: "Synonym for 'Small'?", a: ["Tiny", "Large", "Fast"], c: 0 },
+                    { q: "A collection of stars?", a: ["Galaxy", "Forest", "School"], c: 0 },
+                    { q: "Which is an adjective?", a: ["Blue", "Eat", "Quickly"], c: 0 },
+                    { q: "The plural of 'Child'?", a: ["Childs", "Children", "Childrens"], c: 1 },
+                    { q: "Which word means 'quickly'?", a: ["Slow", "Fast", "Hard"], c: 1 },
+                    { q: "The opposite of 'Start'?", a: ["Begin", "Finish", "Open"], c: 1 },
+                    { q: "A place where planes land?", a: ["Station", "Port", "Airport"], c: 2 },
+                    { q: "Male of 'Queen'?", a: ["Prince", "King", "Lord"], c: 1 },
+                    { q: "How many letters in English alphabet?", a: ["24", "26", "28"], c: 1 },
+                    { q: "A 'doctor' for animals?", a: ["Dentist", "Nurse", "Vet"], c: 2 },
+                    { q: "The color of grass?", a: ["Red", "Blue", "Green"], c: 2 }
+                ],
+                "11": [
+                    { q: "'Life is a rollercoaster' is a...?", a: ["Simile", "Metaphor", "Puns"], c: 1 },
+                    { q: "Synonym for 'Pragmatic'?", a: ["Practical", "Emotional", "Lazy"], c: 0 },
+                    { q: "Which is an Abstract Noun?", a: ["Table", "Honesty", "Teacher"], c: 1 },
+                    { q: "Passive of: 'He wrote a letter.'", a: ["Letter was written", "He was writing", "Letter wrote him"], c: 0 },
+                    { q: "Root word of 'Biography'?", a: ["Bio (Life)", "Graph (Writing)", "Both"], c: 2 },
+                    { q: "A word that sounds like another but differs in meaning?", a: ["Homophone", "Synonym", "Antonym"], c: 0 },
+                    { q: "Plural of 'Crisis'?", a: ["Crises", "Crisises", "Crisis"], c: 0 },
+                    { q: "Which is a conjunction?", a: ["And", "Quick", "Run"], c: 0 },
+                    { q: "Meaning of 'Abundant'?", a: ["Scarce", "Plentiful", "Rare"], c: 1 },
+                    { q: "Who wrote 'Hamlet'?", a: ["Dickens", "Shakespeare", "Twain"], c: 1 },
+                    { q: "Correct spelling?", a: ["Accomodate", "Accommodate", "Acomodate"], c: 1 },
+                    { q: "A prefix meaning 'before'?", a: ["Post-", "Pre-", "Anti-"], c: 1 },
+                    { q: "The 'main character' in a story?", a: ["Antagonist", "Protagonist", "Villain"], c: 1 },
+                    { q: "Identify the tense: 'I will have finished.'", a: ["Future Perfect", "Past Perfect", "Future"], c: 0 },
+                    { q: "Opposite of 'Optimistic'?", a: ["Hopeful", "Pessimistic", "Cheerful"], c: 1 },
+                    { q: "A 'sonnet' has how many lines?", a: ["10", "12", "14"], c: 2 },
+                    { q: "Meaning of 'Inevitable'?", a: ["Possible", "Unavoidable", "Unlikely"], c: 1 },
+                    { q: "Which is a pronoun?", a: ["They", "Going", "Table"], c: 0 },
+                    { q: "A story about a person written by someone else?", a: ["Autobiography", "Biography", "Novel"], c: 1 },
+                    { q: "Study of words and their origins?", a: ["Etymology", "Biology", "Geology"], c: 0 }
+                ]
+            }
+        };
+
+        function getGradeQuestions(subject, grade) {
+            if (questionsDB[subject][grade]) return questionsDB[subject][grade];
+            const availableGrades = Object.keys(questionsDB[subject]);
+            const closest = availableGrades.reduce((prev, curr) => Math.abs(curr - grade) < Math.abs(prev - grade) ? curr : prev);
+            return questionsDB[subject][closest];
+        }
+
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex != 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        }
+
+        function updateTopPlayerDisplay() {
+            const subject = document.getElementById('subjectSelect').value;
+            const key = `quiz_hs_${subject}`;
+            const hs = JSON.parse(localStorage.getItem(key)) || { name: '---', score: 0 };
+            document.getElementById('high-score-banner').innerText = `Top Player: ${hs.name} (${hs.score} pts)`;
+        }
+
+        function startLevel() {
+            const name = document.getElementById('playerName').value.trim();
+            if (!name) return;
+            player.name = name;
+            player.subject = document.getElementById('subjectSelect').value;
+            player.grade = document.getElementById('gradeSelect').value;
+            player.score = 0;
+            player.level = 1;
+            
+            const rawQuestions = getGradeQuestions(player.subject, player.grade);
+            activeQuestions = shuffle([...rawQuestions]).slice(0, QUESTIONS_PER_GAME);
+            
+            state = 'PLAYING';
+            document.getElementById('ui-layer').classList.add('hidden');
+            setupQuestion();
+        }
+
+        function setupQuestion() {
+            if (timerInterval) clearInterval(timerInterval);
+            const qObj = activeQuestions[player.level - 1];
+            currentQuestion = qObj.q;
+            options = qObj.a.map((text, index) => ({
+                text, index, x: 100, y: 180 + (index * 80), w: 600, h: 60, color: '#1a1a1a'
+            }));
+            timeLeft = TIME_PER_QUESTION;
+            timerInterval = setInterval(() => {
+                timeLeft -= 0.1;
+                if (timeLeft <= 0) {
+                    timeLeft = 0;
+                    clearInterval(timerInterval);
+                    handleAnswer(-1);
+                }
+            }, 100);
+        }
+
+        function handleAnswer(index) {
+            clearInterval(timerInterval);
+            const correct = activeQuestions[player.level - 1].c;
+            
+            if (index === correct) {
+                player.score += MARKS_PER_QUESTION;
+                createParticles(400, 250, '#00f2ff');
+                addFloatingText(`+${MARKS_PER_QUESTION}`, 400, 250, '#00f2ff');
+            } else if (index === -1) {
+                createParticles(400, 250, '#f39c12');
+                addFloatingText("TIME UP!", 400, 250, '#f39c12');
+            } else {
+                createParticles(400, 250, '#e74c3c');
+                addFloatingText("Wrong!", 400, 250, '#e74c3c');
+            }
+
+            if (player.level < QUESTIONS_PER_GAME) {
+                player.level++;
+                setTimeout(setupQuestion, 800);
+            } else {
+                setTimeout(finishGame, 1000);
+            }
+        }
+
+        function finishGame() {
+            if (timerInterval) clearInterval(timerInterval);
+            state = 'GAMEOVER';
+            saveHighScore();
+            document.getElementById('ui-layer').classList.remove('hidden');
+            document.getElementById('setup-controls').classList.add('hidden');
+            document.getElementById('gameover-controls').classList.remove('hidden');
+            document.getElementById('menu-title').innerText = "QUIZ COMPLETE";
+            document.getElementById('final-score-display').innerHTML = `${player.name} (Grade ${player.grade})<br>Total Score: <span>${player.score}</span> / ${QUESTIONS_PER_GAME * MARKS_PER_QUESTION}`;
+        }
+
+        function saveHighScore() {
+            const key = `quiz_hs_${player.subject}`;
+            const existing = JSON.parse(localStorage.getItem(key)) || { score: -1 };
+            if (player.score > existing.score) {
+                localStorage.setItem(key, JSON.stringify({ name: player.name, score: player.score }));
+            }
+        }
+
+        function resetToMenu() {
+            state = 'MENU';
+            document.getElementById('setup-controls').classList.remove('hidden');
+            document.getElementById('gameover-controls').classList.add('hidden');
+            document.getElementById('menu-title').innerText = "QUIZ QUEST";
+            updateTopPlayerDisplay();
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (state === 'MENU') drawMenu();
+            else if (state === 'PLAYING') drawGame();
+            else if (state === 'GAMEOVER') drawGameOver();
+            updateParticles();
+            updateFloatingText();
+            requestAnimationFrame(draw);
+        }
+
+        function drawMenu() {
+            ctx.fillStyle = "#00f2ff";
+            ctx.textAlign = "center";
+            ctx.font = "800 24px Arial";
+            ctx.fillText("READY FOR YOUR QUEST?", 400, 300);
+        }
+
+        function drawGame() {
+            ctx.fillStyle = "#00f2ff";
+            ctx.fillRect(0, 0, 800, 80);
+            
+            const timerWidth = (timeLeft / TIME_PER_QUESTION) * 800;
+            ctx.fillStyle = timeLeft < 5 ? "#e74c3c" : "#00f2ff";
+            ctx.globalAlpha = 0.3;
+            ctx.fillRect(0, 80, timerWidth, 8);
+            ctx.globalAlpha = 1.0;
+
+            ctx.fillStyle = "#000";
+            ctx.textAlign = "left";
+            ctx.font = "bold 16px Arial";
+            ctx.fillText(`${player.subject.toUpperCase()} (G${player.grade}) • Q${player.level}/${QUESTIONS_PER_GAME}`, 30, 48);
+
+            ctx.textAlign = "right";
+            ctx.font = "900 24px Arial";
+            ctx.fillText(`SCORE: ${player.score}`, 770, 48);
+
+            ctx.textAlign = "center";
+            ctx.font = "bold 18px Arial";
+            ctx.fillText(`${timeLeft.toFixed(1)}s`, 400, 48);
+
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#00f2ff";
+            ctx.font = "bold 28px Arial";
+            ctx.fillText(currentQuestion, 400, 140);
+
+            options.forEach(opt => {
+                ctx.fillStyle = opt.color;
+                ctx.beginPath();
+                ctx.roundRect(opt.x, opt.y, opt.w, opt.h, 12);
+                ctx.fill();
+                ctx.strokeStyle = "#00f2ff";
+                ctx.stroke();
+                
+                ctx.fillStyle = "#00f2ff";
+                ctx.font = "bold 20px Arial";
+                ctx.fillText(opt.text, 400, opt.y + 38);
+            });
+        }
+
+        function drawGameOver() {
+            ctx.fillStyle = "#00f2ff";
+            ctx.font = "120px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText("🏆", 400, 270);
+        }
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (state !== 'PLAYING') return;
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+            options.forEach(opt => {
+                if (mouseX > opt.x && mouseX < opt.x + opt.w && mouseY > opt.y && mouseY < opt.y + opt.h) {
+                    opt.color = "#003333";
+                    canvas.style.cursor = "pointer";
+                } else {
+                    opt.color = "#1a1a1a";
+                    canvas.style.cursor = "default";
+                }
+            });
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (state !== 'PLAYING') return;
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+            options.forEach(opt => {
+                if (mouseX > opt.x && mouseX < opt.x + opt.w && mouseY > opt.y && mouseY < opt.y + opt.h) {
+                    handleAnswer(opt.index);
+                }
+            });
+        });
+
+        function createParticles(x, y, color) {
+            for (let i = 0; i < 20; i++) {
+                particles.push({ x, y, vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8, life: 1.0, color });
+            }
+        }
+
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+                if (p.life <= 0) particles.splice(i, 1);
+                else {
+                    ctx.globalAlpha = p.life;
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        function addFloatingText(text, x, y, color) {
+            floatText.push({ text, x, y, opacity: 1, color });
+        }
+
+        function updateFloatingText() {
+            for (let i = floatText.length - 1; i >= 0; i--) {
+                const t = floatText[i];
+                t.y -= 1; t.opacity -= 0.01;
+                if (t.opacity <= 0) floatText.splice(i, 1);
+                else {
+                    ctx.globalAlpha = t.opacity;
+                    ctx.fillStyle = t.color;
+                    ctx.font = "bold 30px Arial";
+                    ctx.fillText(t.text, t.x, t.y);
+                }
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        if (!CanvasRenderingContext2D.prototype.roundRect) {
+            CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+                if (w < 2 * r) r = w / 2; if (h < 2 * r) r = h / 2;
+                this.moveTo(x + r, y);
+                this.arcTo(x + w, y, x + w, y + h, r);
+                this.arcTo(x + w, y + h, x, y + h, r);
+                this.arcTo(x, y + h, x, y, r);
+                this.arcTo(x, y, x + w, y, r);
+                this.closePath(); return this;
+            }
+        }
+
+        updateTopPlayerDisplay();
+        draw();
+    </script>
+</body>
+</html>
